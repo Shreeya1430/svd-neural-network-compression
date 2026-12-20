@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Loader2, ArrowRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Loader2, RotateCcw } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -39,23 +39,70 @@ interface PrepData {
   isolation_note: string;
 }
 
+const PIPELINE_STEPS = [
+  { id: 0, title: '01 · Load', desc: 'uint8 [0..255] grayscale image (28×28)' },
+  { id: 1, title: '02 · Scale', desc: 'ToTensor() divides by 255 → float [0, 1]' },
+  { id: 2, title: '03 · Normalize', desc: 'x̂ = (x − μ) / σ for stable gradients' },
+  { id: 3, title: '04 · Batch', desc: 'DataLoader stacks into (B, 1, 28, 28)' },
+] as const;
+
 export function SceneDataPrep({ onNavigate }: { onNavigate: (id: SceneId) => void }) {
   const [data, setData] = useState<PrepData | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [showNorm, setShowNorm] = useState(true);
+
+  const [step, setStep] = useState<number>(2);
+  const [cellMode, setCellMode] = useState<'both' | 'values' | 'heat'>('both');
+  const [customMu, setCustomMu] = useState<number>(0.1307);
+  const [customSigma, setCustomSigma] = useState<number>(0.3081);
+  const [simBatch, setSimBatch] = useState<number>(64);
 
   useEffect(() => {
     api
       .dataPreparation()
-      .then(setData)
+      .then((res: PrepData) => {
+        setData(res);
+        setCustomMu(res.normalization_mean);
+        setCustomSigma(res.normalization_std);
+        setSimBatch(res.train_batch_size);
+      })
       .catch((e) => setErr(e instanceof Error ? e.message : 'Unable to load preparation metrics.'))
       .finally(() => setLoading(false));
   }, []);
 
+  const transformedPatch = useMemo(() => {
+    if (!data) return null;
+    const raw = data.sample_comparison.raw_patch_7x7;
+    return raw.map((row) =>
+      row.map((px) => {
+        if (step === 0) return px;
+        const unit = px / 255;
+        if (step === 1) return unit;
+        return (unit - customMu) / Math.max(0.05, customSigma);
+      })
+    );
+  }, [data, step, customMu, customSigma]);
+
+  const patchStats = useMemo(() => {
+    if (!transformedPatch) return null;
+    const vals = transformedPatch.flat();
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const variance = vals.reduce((a, b) => a + (b - mean) * (b - mean), 0) / vals.length;
+    return {
+      min: Math.min(...vals),
+      max: Math.max(...vals),
+      mean,
+      std: Math.sqrt(variance),
+    };
+  }, [transformedPatch]);
+
+  const trainPct = data ? (data.train_size / data.total_images) * 100 : 85.7;
+  const simTrainBatches = data ? Math.ceil(data.train_size / simBatch) : 938;
+  const simTestBatches = data ? Math.ceil(data.test_size / simBatch) : 157;
+
   return (
     <div className="relative w-full h-full bg-mesh-stone text-[#09090B] overflow-y-auto inner-scroll pt-16 pb-20 px-6 sm:px-10">
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#18181B]/18">
           <div>
             <div className="text-[10px] tracking-[0.14em] uppercase text-[#047857] font-semibold">
@@ -79,48 +126,75 @@ export function SceneDataPrep({ onNavigate }: { onNavigate: (id: SceneId) => voi
         )}
         {err && <div className="border border-[#18181B]/30 p-4 text-sm text-[#09090B] bg-[#E4E4E7]">{err}</div>}
 
-        {data && (
+        {data && transformedPatch && patchStats && (
           <>
-            {/* Key Pipeline KPIs */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {[
-                { k: 'Train / Test Split', v: `${data.train_size.toLocaleString()} / ${data.test_size.toLocaleString()}` },
-                { k: 'Input Tensor', v: `(${data.image_shape.join(', ')})` },
-                { k: 'Batch Size (Tr / Te)', v: `${data.train_batch_size} / ${data.test_batch_size}` },
-                { k: 'Normalization', v: `μ=${data.normalization_mean}, σ=${data.normalization_std}` },
-                { k: 'Fixed Seed', v: `${data.random_seed}` },
-              ].map((s) => (
-                <div key={s.k} className="bg-[#E4E4E7] border border-[#18181B]/14 p-4">
-                  <div className="text-[10px] text-[#52525B] uppercase">{s.k}</div>
-                  <div className="text-lg font-medium mt-1 text-[#09090B]">{s.v}</div>
-                </div>
-              ))}
+            {/* Interactive 4-Step Pipeline Stepper */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              {PIPELINE_STEPS.map((ps) => {
+                const active = step === ps.id;
+                return (
+                  <button
+                    key={ps.id}
+                    type="button"
+                    onClick={() => setStep(ps.id)}
+                    className={`p-3 border text-left cursor-pointer transition-all ${
+                      active
+                        ? 'bg-[#18181B] text-[#FAFAFA] border-[#18181B]'
+                        : 'bg-[#E4E4E7] text-[#18181B] border-[#18181B]/16 hover:border-[#047857]'
+                    }`}
+                  >
+                    <div className={`text-xs font-semibold ${active ? 'text-[#10B981]' : 'text-[#047857]'}`}>
+                      {ps.title}
+                    </div>
+                    <div className={`text-[10px] mt-1 ${active ? 'text-[#D4D4D8]' : 'text-[#52525B]'}`}>
+                      {ps.desc}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="bg-[#E4E4E7] border-l-4 border-[#047857] p-4 text-xs text-[#27272A]">
-              <strong>Strict Holdout Policy:</strong> {data.isolation_note}
+            {/* Train/Test Split Ratio Bar */}
+            <div className="bg-[#E4E4E7] border border-[#18181B]/14 p-4 space-y-2">
+              <div className="flex flex-wrap justify-between text-xs">
+                <span>
+                  <strong className="text-[#09090B]">Train:</strong> {data.train_size.toLocaleString()} ({trainPct.toFixed(1)}%) ·{' '}
+                  <strong className="text-[#047857]">Held-out Test:</strong> {data.test_size.toLocaleString()} ({(100 - trainPct).toFixed(1)}%)
+                </span>
+                <span className="text-[#52525B]">Seed {data.random_seed} · {data.num_classes} classes · ({data.image_shape.join(', ')})</span>
+              </div>
+              <div className="h-3 w-full flex overflow-hidden border border-[#18181B]/16">
+                <div className="h-full bg-[#18181B]" style={{ width: `${trainPct}%` }} />
+                <div className="h-full bg-[#047857]" style={{ width: `${100 - trainPct}%` }} />
+              </div>
+              <div className="text-[11px] text-[#3F3F46]">{data.isolation_note}</div>
             </div>
 
-            {/* Raw vs Normalized Comparison + Interactive 7x7 Pixel Inspector */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-6 bg-[#E4E4E7] border border-[#18181B]/14 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                  <h2 className="text-xl text-[#09090B]">Sample #{data.sample_comparison.index} (Label {data.sample_comparison.label})</h2>
-                  <div className="flex border border-[#18181B]/22 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setShowNorm(false)}
-                      className={`px-3 py-1 cursor-pointer transition-colors ${!showNorm ? 'bg-[#18181B] text-[#FAFAFA]' : 'text-[#3F3F46]'}`}
-                    >
-                      Raw [0–255]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowNorm(true)}
-                      className={`px-3 py-1 cursor-pointer transition-colors ${showNorm ? 'bg-[#047857] text-[#FAFAFA]' : 'text-[#3F3F46]'}`}
-                    >
-                      Normalized
-                    </button>
+            {/* Interactive Transform Sandbox + Real Class Distribution */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-6 bg-[#E4E4E7] border border-[#18181B]/14 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xl text-[#09090B]">
+                      Sample #{data.sample_comparison.index} (Label {data.sample_comparison.label})
+                    </h2>
+                    <div className="text-[10px] text-[#52525B]">
+                      Live 7×7 center patch · {PIPELINE_STEPS[step].title}
+                    </div>
+                  </div>
+                  <div className="flex border border-[#18181B]/22 text-[10px]">
+                    {(['both', 'values', 'heat'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setCellMode(m)}
+                        className={`px-2.5 py-1 capitalize cursor-pointer ${
+                          cellMode === m ? 'bg-[#047857] text-[#FAFAFA]' : 'text-[#3F3F46]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -132,22 +206,28 @@ export function SceneDataPrep({ onNavigate }: { onNavigate: (id: SceneId) => voi
                     style={{ imageRendering: 'pixelated' }}
                   />
                   <div className="flex-1 w-full grid grid-cols-7 gap-1 text-[9px] text-center">
-                    {(showNorm
-                      ? data.sample_comparison.norm_patch_7x7
-                      : data.sample_comparison.raw_patch_7x7
-                    ).map((row, ri) =>
+                    {transformedPatch.map((row, ri) =>
                       row.map((v, ci) => {
-                        const active = showNorm ? v > 0.0 : v > 30;
+                        const span = Math.max(0.01, patchStats.max - patchStats.min);
+                        const norm = (v - patchStats.min) / span;
+                        const bg =
+                          cellMode === 'values'
+                            ? '#D4D4D8'
+                            : `rgba(4, 120, 87, ${0.06 + norm * 0.78})`;
+                        const textColor =
+                          cellMode !== 'values' && norm > 0.62 ? '#FAFAFA' : '#09090B';
                         return (
                           <div
                             key={`${ri}-${ci}`}
-                            className="py-1.5 border border-[#18181B]/12"
-                            style={{
-                              backgroundColor: active ? 'rgba(4, 120, 87, 0.22)' : '#D4D4D8',
-                              color: '#09090B',
-                            }}
+                            className="py-2 border border-[#18181B]/12 transition-colors"
+                            style={{ backgroundColor: bg, color: textColor }}
+                            title={`Patch[${ri},${ci}] = ${v.toFixed(3)}`}
                           >
-                            {showNorm ? v.toFixed(1) : Math.round(v)}
+                            {cellMode === 'heat'
+                              ? ' '
+                              : step === 0
+                              ? Math.round(v)
+                              : v.toFixed(step === 1 ? 2 : 1)}
                           </div>
                         );
                       })
@@ -155,40 +235,124 @@ export function SceneDataPrep({ onNavigate }: { onNavigate: (id: SceneId) => voi
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#18181B]/14 grid grid-cols-2 gap-4 text-xs text-[#27272A]">
-                  <div>
-                    <div className="text-[#52525B] text-[10px] uppercase">Raw Tensor [0, 1]</div>
-                    <div>min {data.raw_stats.min} · max {data.raw_stats.max}</div>
-                    <div>μ {data.raw_stats.mean} · σ {data.raw_stats.std}</div>
+                {/* Live μ / σ normalization simulator */}
+                <div className="pt-3 border-t border-[#18181B]/14 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase tracking-[0.08em] text-[#047857] font-semibold">
+                      Interactive Normalization Formula: (x − μ) / σ
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomMu(data.normalization_mean);
+                        setCustomSigma(data.normalization_std);
+                        setStep(2);
+                      }}
+                      className="text-[10px] text-[#3F3F46] hover:text-[#047857] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset MNIST
+                    </button>
                   </div>
-                  <div>
-                    <div className="text-[#047857] text-[10px] uppercase">Normalized (x − 0.1307) / 0.3081</div>
-                    <div>min {data.normalized_stats.min} · max {data.normalized_stats.max}</div>
-                    <div>μ {data.normalized_stats.mean} · σ {data.normalized_stats.std}</div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <label className="text-[10px] text-[#3F3F46]">
+                      Mean μ = <strong className="text-[#09090B]">{customMu.toFixed(4)}</strong>
+                      <input
+                        type="range"
+                        min={0}
+                        max={0.5}
+                        step={0.005}
+                        value={customMu}
+                        onChange={(e) => {
+                          setStep(2);
+                          setCustomMu(Number(e.target.value));
+                        }}
+                        className="w-full accent-[#047857] mt-1 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] text-[#3F3F46]">
+                      Std σ = <strong className="text-[#09090B]">{customSigma.toFixed(4)}</strong>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={0.8}
+                        step={0.005}
+                        value={customSigma}
+                        onChange={(e) => {
+                          setStep(2);
+                          setCustomSigma(Number(e.target.value));
+                        }}
+                        className="w-full accent-[#047857] mt-1 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 text-[10px] bg-[#D4D4D8] p-2.5 border border-[#18181B]/12">
+                    <div>Min: <strong>{patchStats.min.toFixed(2)}</strong></div>
+                    <div>Max: <strong>{patchStats.max.toFixed(2)}</strong></div>
+                    <div>Patch μ: <strong>{patchStats.mean.toFixed(2)}</strong></div>
+                    <div>Patch σ: <strong>{patchStats.std.toFixed(2)}</strong></div>
                   </div>
                 </div>
               </div>
 
-              {/* Real Class Balance Chart */}
-              <div className="lg:col-span-6 bg-[#E4E4E7] border border-[#18181B]/14 p-5">
-                <h2 className="text-xl text-[#09090B] mb-3">Train &amp; Test Class Distribution</h2>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.class_distribution}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(9,9,11,0.1)" />
-                      <XAxis dataKey="digit" stroke="#3F3F46" fontSize={11} />
-                      <YAxis stroke="#3F3F46" fontSize={11} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#18181B',
-                          border: '1px solid #3F3F46',
-                          color: '#FAFAFA',
+              {/* Right: Class Balance + Interactive Batch Calculator */}
+              <div className="lg:col-span-6 space-y-5">
+                <div className="bg-[#E4E4E7] border border-[#18181B]/14 p-5">
+                  <h2 className="text-xl text-[#09090B] mb-3">Train &amp; Test Class Distribution</h2>
+                  <div className="h-48">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={data.class_distribution}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(9,9,11,0.1)" />
+                        <XAxis dataKey="digit" stroke="#3F3F46" fontSize={11} />
+                        <YAxis stroke="#3F3F46" fontSize={11} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#18181B',
+                            border: '1px solid #3F3F46',
+                            color: '#FAFAFA',
+                          }}
+                        />
+                        <Bar dataKey="train_count" name="Train" fill="#18181B" />
+                        <Bar dataKey="test_count" name="Test" fill="#047857" />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Batch Size Calculator */}
+                <div className="bg-[#E4E4E7] border border-[#18181B]/14 p-5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg text-[#09090B]">DataLoader Batch Simulator</h3>
+                    <span className="text-[#047857] font-semibold">Tensor: ({simBatch}, 1, 28, 28)</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[16, 32, 64, 128, 256, 512].map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => {
+                          setSimBatch(b);
+                          setStep(3);
                         }}
-                      />
-                      <Bar dataKey="train_count" name="Train" fill="#18181B" />
-                      <Bar dataKey="test_count" name="Test" fill="#047857" />
-                    </BarChart>
-                  </ResponsiveContainer>
+                        className={`px-3 py-1 border cursor-pointer transition-colors ${
+                          simBatch === b
+                            ? 'bg-[#18181B] text-[#FAFAFA] border-[#18181B]'
+                            : 'bg-[#D4D4D8] border-[#18181B]/20 text-[#18181B] hover:border-[#047857]'
+                        }`}
+                      >
+                        B={b}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 text-[11px] bg-[#D4D4D8] border border-[#18181B]/12 p-3">
+                    <div>
+                      <div className="text-[#52525B] text-[9px] uppercase">Train Batches / Epoch</div>
+                      <div className="text-lg font-medium text-[#09090B]">{simTrainBatches.toLocaleString()}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#52525B] text-[9px] uppercase">Test Batches / Eval</div>
+                      <div className="text-lg font-medium text-[#047857]">{simTestBatches.toLocaleString()}</div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

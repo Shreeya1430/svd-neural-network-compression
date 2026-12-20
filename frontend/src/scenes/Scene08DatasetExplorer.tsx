@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, Check, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+  Shuffle,
+  X,
+} from 'lucide-react';
 import { api } from '../services/api';
 import type { ExplorerItem, ExplorerResponse } from '../types/api';
 
@@ -27,6 +35,7 @@ export function Scene08DatasetExplorer() {
   const [digit, setDigit] = useState<string>('all');
   const [rank, setRank] = useState<number>(20);
   const [page, setPage] = useState<number>(1);
+  const [agreeFilter, setAgreeFilter] = useState<'all' | 'agree' | 'diff'>('all');
   const [loading, setLoading] = useState<boolean>(true);
   const [data, setData] = useState<ExplorerResponse | null>(null);
   const [selected, setSelected] = useState<ExplorerItem | null>(null);
@@ -56,6 +65,49 @@ export function Scene08DatasetExplorer() {
     };
   }, [digit, page, rank]);
 
+  const visibleItems = useMemo(() => {
+    if (!data) return [];
+    if (agreeFilter === 'all') return data.items;
+    return data.items.filter((it) => {
+      const allOk = it.baseline.correct && it.truncated.correct && it.randomized.correct;
+      return agreeFilter === 'agree' ? allOk : !allOk;
+    });
+  }, [data, agreeFilter]);
+
+  const pageStats = useMemo(() => {
+    const items = data?.items ?? [];
+    if (!items.length) return null;
+    const baseOk = items.filter((i) => i.baseline.correct).length;
+    const truncOk = items.filter((i) => i.truncated.correct).length;
+    const randOk = items.filter((i) => i.randomized.correct).length;
+    const disagree = items.filter(
+      (i) =>
+        i.baseline.predicted_label !== i.truncated.predicted_label ||
+        i.baseline.predicted_label !== i.randomized.predicted_label
+    ).length;
+    return { n: items.length, baseOk, truncOk, randOk, disagree };
+  }, [data]);
+
+  const jumpRandom = () => {
+    if (!data?.total_pages) return;
+    const nextPage = Math.max(1, Math.floor(Math.random() * data.total_pages) + 1);
+    setPage(nextPage);
+    setAgreeFilter('all');
+  };
+
+  const downloadSelected = () => {
+    if (!selected) return;
+    const a = document.createElement('a');
+    a.href = selected.image_data_url;
+    a.download = `mnist_test_${selected.index}_label_${selected.true_label}.png`;
+    a.click();
+  };
+
+  const modelsDisagree =
+    selected &&
+    (selected.baseline.predicted_label !== selected.truncated.predicted_label ||
+      selected.baseline.predicted_label !== selected.randomized.predicted_label);
+
   return (
     <div className="relative w-full h-full bg-mesh-stone text-[#18181B] overflow-hidden grid grid-cols-1 lg:grid-cols-12 pt-14 pb-16 px-6 sm:px-8 gap-6">
       {/* LEFT 8 COLS: Filter bar + paginated real MNIST image grid */}
@@ -70,8 +122,8 @@ export function Scene08DatasetExplorer() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-[#52525B]">SVD Rank:</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[#52525B] mr-1">Rank:</span>
             {[5, 10, 20, 30, 50].map((k) => (
               <button
                 key={k}
@@ -86,32 +138,82 @@ export function Scene08DatasetExplorer() {
                 k={k}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={jumpRandom}
+              className="ml-1 px-2.5 py-1 border border-[#18181B]/25 bg-[#18181B] text-[#FAFAFA] hover:bg-[#047857] hover:border-[#047857] inline-flex items-center gap-1 cursor-pointer transition-colors"
+              title="Jump to a random page of MNIST test digits"
+            >
+              <Shuffle className="h-3 w-3" /> Shuffle
+            </button>
           </div>
         </div>
 
-        {/* Digit class filter strip */}
-        <div className="flex flex-wrap items-center gap-1.5 py-3">
-          {['all', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => {
-                setDigit(d);
-                setPage(1);
-              }}
-              className={`px-3 py-1 border text-xs cursor-pointer transition-colors ${
-                digit === d
-                  ? 'bg-[#18181B] text-[#FAFAFA] border-[#18181B]'
-                  : 'bg-[#E4E4E7] border-[#18181B]/20 text-[#18181B] hover:border-[#047857]'
-              }`}
-            >
-              {d === 'all' ? 'All Digits' : d}
-              {d !== 'all' && data?.class_counts?.[d] != null && (
-                <span className="ml-1 opacity-65 text-[10px]">({data.class_counts[d]})</span>
-              )}
-            </button>
-          ))}
+        {/* Digit class filter strip + Agreement filter */}
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {['all', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setDigit(d);
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 border text-xs cursor-pointer transition-colors ${
+                  digit === d
+                    ? 'bg-[#18181B] text-[#FAFAFA] border-[#18181B]'
+                    : 'bg-[#E4E4E7] border-[#18181B]/20 text-[#18181B] hover:border-[#047857]'
+                }`}
+              >
+                {d === 'all' ? 'All' : d}
+                {d !== 'all' && data?.class_counts?.[d] != null && (
+                  <span className="ml-1 opacity-60 text-[9px] hidden sm:inline">({data.class_counts[d]})</span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex border border-[#18181B]/22 text-[10px]">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'agree', label: '3/3 Correct' },
+                { id: 'diff', label: 'Any Error' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setAgreeFilter(f.id)}
+                className={`px-2.5 py-1 cursor-pointer transition-colors ${
+                  agreeFilter === f.id
+                    ? 'bg-[#047857] text-[#FAFAFA]'
+                    : 'bg-[#E4E4E7] text-[#18181B] hover:bg-[#D4D4D8]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Live current-page agreement summary strip */}
+        {pageStats && !loading && (
+          <div className="mb-2.5 px-3 py-1.5 bg-[#E4E4E7] border border-[#18181B]/14 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#27272A]">
+            <span>
+              This page ({pageStats.n} digits):{' '}
+              <strong className="text-[#09090B]">Base {pageStats.baseOk}/{pageStats.n}</strong> ·{' '}
+              <strong className="text-[#047857]">Trunc {pageStats.truncOk}/{pageStats.n}</strong> ·{' '}
+              <strong className="text-[#09090B]">Rand {pageStats.randOk}/{pageStats.n}</strong>
+            </span>
+            <span className={pageStats.disagree > 0 ? 'text-[#047857] font-semibold' : 'text-[#52525B]'}>
+              {pageStats.disagree > 0
+                ? `${pageStats.disagree} prediction disagreement(s) on this page`
+                : 'All 3 models agree on this page'}
+            </span>
+          </div>
+        )}
 
         {err && (
           <div className="p-4 border border-[#18181B]/30 bg-[#E4E4E7] text-sm text-[#09090B]">{err}</div>
@@ -123,12 +225,26 @@ export function Scene08DatasetExplorer() {
             <div className="h-full flex items-center justify-center gap-2 text-sm text-[#52525B]">
               <Loader2 className="h-4 w-4 animate-spin text-[#047857]" /> Loading real MNIST images &amp; running 3 models…
             </div>
+          ) : visibleItems.length === 0 ? (
+            <div className="h-40 flex flex-col items-center justify-center text-xs text-[#52525B] border border-dashed border-[#18181B]/25 bg-[#E4E4E7]/60">
+              <span>No digits match “{agreeFilter === 'diff' ? 'Any Error' : '3/3 Correct'}” on this page.</span>
+              <button
+                type="button"
+                onClick={jumpRandom}
+                className="mt-2 underline text-[#047857] cursor-pointer"
+              >
+                Shuffle to another page
+              </button>
+            </div>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-              {data?.items.map((item) => {
+              {visibleItems.map((item) => {
                 const isSel = selected?.index === item.index;
                 const allOk =
                   item.baseline.correct && item.truncated.correct && item.randomized.correct;
+                const differs =
+                  item.baseline.predicted_label !== item.truncated.predicted_label ||
+                  item.baseline.predicted_label !== item.randomized.predicted_label;
                 return (
                   <button
                     key={item.index}
@@ -150,10 +266,14 @@ export function Scene08DatasetExplorer() {
                       <span className="font-semibold text-[#09090B]">Label {item.true_label}</span>
                       <span
                         className={`text-[9px] px-1.5 py-0.5 ${
-                          allOk ? 'bg-[#047857]/15 text-[#047857]' : 'bg-[#18181B]/14 text-[#18181B]'
+                          differs
+                            ? 'bg-[#18181B] text-[#FAFAFA]'
+                            : allOk
+                            ? 'bg-[#047857]/15 text-[#047857]'
+                            : 'bg-[#18181B]/14 text-[#18181B]'
                         }`}
                       >
-                        {allOk ? '3/3' : 'Diff'}
+                        {differs ? 'Split' : allOk ? '3/3' : 'Miss'}
                       </span>
                     </div>
                   </button>
@@ -165,11 +285,11 @@ export function Scene08DatasetExplorer() {
 
         {/* Pagination */}
         {data && (
-          <div className="pt-3 mt-2 border-t border-[#18181B]/16 flex items-center justify-between text-xs text-[#3F3F46]">
+          <div className="pt-3 mt-2 border-t border-[#18181B]/16 flex flex-wrap items-center justify-between gap-2 text-xs text-[#3F3F46]">
             <span>
-              Showing page <strong>{data.page}</strong> of <strong>{data.total_pages}</strong> ({data.total_items.toLocaleString()} real test images)
+              Page <strong>{data.page}</strong> of <strong>{data.total_pages}</strong> ({data.total_items.toLocaleString()} real test images)
             </span>
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={page <= 1}
@@ -202,15 +322,25 @@ export function Scene08DatasetExplorer() {
                 className="h-24 w-24 border border-[#10B981]/35 bg-black shrink-0"
                 style={{ imageRendering: 'pixelated' }}
               />
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">
-                  Test Image #{selected.index}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA]">
+                    Test Image #{selected.index}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={downloadSelected}
+                    className="text-[10px] text-[#A1A1AA] hover:text-[#10B981] inline-flex items-center gap-1 cursor-pointer"
+                    title="Download PNG"
+                  >
+                    <Download className="h-3 w-3" /> PNG
+                  </button>
                 </div>
                 <h2 className="text-3xl font-normal mt-0.5 text-white">
                   True Label: {selected.true_label}
                 </h2>
                 <div className="text-xs text-[#10B981] mt-1">
-                  Compared at rank k = {rank} (conv2 + fc1)
+                  Rank k = {rank} · {modelsDisagree ? 'Models disagree!' : 'Models agree'}
                 </div>
               </div>
             </div>
@@ -237,6 +367,10 @@ export function Scene08DatasetExplorer() {
                 <ProbBars probs={m.pred.probabilities} highlight={m.pred.predicted_label} />
               </div>
             ))}
+
+            <div className="text-[10px] text-[#A1A1AA] pt-1 border-t border-[#FAFAFA]/10 leading-relaxed">
+              Tip: Try lowering rank to <button type="button" onClick={() => setRank(5)} className="text-[#10B981] underline cursor-pointer">k = 5</button> and shuffling pages to watch confidence bars shift on ambiguous handwriting.
+            </div>
           </div>
         ) : (
           <div className="h-full flex items-center justify-center text-sm text-[#A1A1AA]">

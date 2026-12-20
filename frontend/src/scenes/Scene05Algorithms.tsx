@@ -1,24 +1,10 @@
-import { useState } from 'react';
-import { ArrowRight, Loader2, Play } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Loader2, Pause, Play } from 'lucide-react';
 import { VectorFieldCanvas } from '../animations/VectorFieldCanvas';
 import { api } from '../services/api';
 import { useBackend } from '../context/BackendContext';
 import type { ExperimentResponse } from '../types/api';
 import type { SceneId } from '../lib/scenes';
-
-const TRUNC = [
-  { n: '01', t: 'Thin SVD', eq: 'U, Σ, Vᵀ = svd(W)' },
-  { n: '02', t: 'Truncate k', eq: 'Uₖ, Σₖ, Vₖᵀ' },
-  { n: '03', t: 'Factorize', eq: 'A = UₖΣₖ,  B = Vₖᵀ' },
-  { n: '04', t: 'Reconstruct', eq: 'Wₖ = A·B  (exact optimal)' },
-];
-
-const RAND = [
-  { n: '01', t: 'Sketch Ω', eq: 'Ω ~ N(0,1),  l = k+p' },
-  { n: '02', t: 'Project', eq: 'Y = W·Ω ∈ ℝᵐˣˡ' },
-  { n: '03', t: 'QR + Power', eq: 'Q = qr(Y) · q iter' },
-  { n: '04', t: 'Small SVD', eq: 'svd(QᵀW) → U = QÛ' },
-];
 
 export function Scene05Algorithms({
   onNavigate,
@@ -27,34 +13,69 @@ export function Scene05Algorithms({
 }) {
   const { online } = useBackend();
   const [ptr, setPtr] = useState({ x: 0.5, y: 0.5, active: false });
-  const [tIdx, setTIdx] = useState(0);
-  const [rIdx, setRIdx] = useState(0);
+  const [step, setStep] = useState(0);
+  const [autoWalk, setAutoWalk] = useState(false);
+
+  const [layer, setLayer] = useState<'conv2' | 'fc1' | 'both'>('both');
+  const [rank, setRank] = useState(20);
+  const [oversampling, setOversampling] = useState(10);
+  const [powerIter, setPowerIter] = useState(2);
+  const [seed, setSeed] = useState(42);
 
   const [comparing, setComparing] = useState(false);
   const [pair, setPair] = useState<{ t: ExperimentResponse; r: ExperimentResponse } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // Genuine side-by-side Python comparison on conv2+fc1 at k=20
+  useEffect(() => {
+    if (!autoWalk) return;
+    const id = window.setInterval(() => setStep((s) => (s + 1) % 4), 1400);
+    return () => window.clearInterval(id);
+  }, [autoWalk]);
+
+  const m = layer === 'conv2' ? 64 : 128;
+  const n = layer === 'conv2' ? 288 : 3136;
+  const lDim = Math.min(n, rank + oversampling);
+  const layersPayload: ('conv2' | 'fc1')[] = layer === 'both' ? ['conv2', 'fc1'] : [layer];
+
+  // Theoretical relative FLOP counts (deterministic thin SVD vs sketched randomized SVD)
+  const truncFlops = m * n * Math.min(m, n);
+  const randFlops = (2 * powerIter + 2) * m * n * lDim;
+  const theoSpeed = randFlops > 0 ? truncFlops / randFlops : 1;
+
+  const TRUNC = [
+    { n: '01', t: 'Thin SVD', eq: `svd(W ∈ ℝ^${m}×${n})` },
+    { n: '02', t: 'Truncate k', eq: `Keep top ${rank} triplets` },
+    { n: '03', t: 'Factorize', eq: `A(${m}×${rank}), B(${rank}×${n})` },
+    { n: '04', t: 'Reconstruct', eq: 'Wₖ = A·B (optimal ‖E‖_F)' },
+  ];
+
+  const RAND = [
+    { n: '01', t: 'Sketch Ω', eq: `Ω ∈ ℝ^${n}×${lDim} ~ N(0,1)` },
+    { n: '02', t: 'Project', eq: `Y = WΩ ∈ ℝ^${m}×${lDim}` },
+    { n: '03', t: 'QR + Power', eq: `Q = qr(Y) · q=${powerIter} iters` },
+    { n: '04', t: 'Small SVD', eq: `svd(QᵀW ∈ ℝ^${lDim}×${n})` },
+  ];
+
   const compareLive = async () => {
     setComparing(true);
     setErr(null);
     try {
       const t = await api.runExperiment({
         method: 'truncated',
-        target_rank: 20,
-        selected_layers: ['conv2', 'fc1'],
-        oversampling: 10,
-        power_iterations: 2,
-        seed: 42,
+        target_rank: rank,
+        selected_layers: layersPayload,
+        oversampling,
+        power_iterations: powerIter,
+        seed,
         timing_repeats: 3,
       });
       const r = await api.runExperiment({
         method: 'randomized',
-        target_rank: 20,
-        selected_layers: ['conv2', 'fc1'],
-        oversampling: 10,
-        power_iterations: 2,
-        seed: 42,
+        target_rank: rank,
+        selected_layers: layersPayload,
+        oversampling,
+        power_iterations: powerIter,
+        seed,
         timing_repeats: 3,
       });
       setPair({ t, r });
@@ -64,6 +85,10 @@ export function Scene05Algorithms({
       setComparing(false);
     }
   };
+
+  const tMs = pair ? pair.t.decomposition_time_s * 1000 : 0;
+  const rMs = pair ? pair.r.decomposition_time_s * 1000 : 0;
+  const speedRatio = pair && rMs > 0 ? tMs / rMs : 0;
 
   return (
     <div
@@ -76,12 +101,12 @@ export function Scene05Algorithms({
       onPointerLeave={() => setPtr((p) => ({ ...p, active: false }))}
     >
       {/* LEFT — TRUNCATED SVD */}
-      <div className="relative h-full border-b md:border-b-0 md:border-r border-[#FAFAFA]/14 overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-20">
-        <div className="pointer-events-none absolute inset-0 opacity-60">
+      <div className="relative h-full border-b md:border-b-0 md:border-r border-[#FAFAFA]/14 overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-28">
+        <div className="pointer-events-none absolute inset-0 opacity-50">
           <VectorFieldCanvas mode="truncated" sharedPointer={ptr} />
         </div>
         <div className="relative z-10">
-          <div className="font-azeret text-[9px] tracking-[0.22em] text-[#10B981] uppercase mb-1.5">
+          <div className="font-azeret text-[9px] tracking-[0.22em] text-[#10B981] uppercase mb-1">
             07A — Deterministic · Exact Optimal
           </div>
           <h2 className="font-syne font-bold text-3xl sm:text-5xl tracking-[-0.04em] text-[#FAFAFA]">
@@ -89,10 +114,10 @@ export function Scene05Algorithms({
             <span className="font-bodoni italic font-normal text-[#10B981] ml-2">svd</span>
           </h2>
           {pair && (
-            <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#10B981]/50 px-3 py-2 inline-flex gap-4">
-              <span>ACC <strong className="text-[#FAFAFA]">{pair.t.test_accuracy_pct.toFixed(2)}%</strong></span>
+            <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/90 border border-[#10B981]/50 px-3 py-2 inline-flex flex-wrap gap-3.5">
+              <span>ACC <strong className="text-white">{pair.t.test_accuracy_pct.toFixed(2)}%</strong></span>
               <span>‖E‖ <strong className="text-[#10B981]">{pair.t.frobenius_error.toFixed(4)}</strong></span>
-              <span>{(pair.t.decomposition_time_s * 1000).toFixed(1)} ms</span>
+              <span>{tMs.toFixed(1)} ms</span>
             </div>
           )}
         </div>
@@ -102,9 +127,9 @@ export function Scene05Algorithms({
             <button
               key={s.n}
               type="button"
-              onClick={() => setTIdx(i)}
-              className={`w-full flex items-baseline justify-between px-3 py-2 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/70 backdrop-blur-[2px] ${
-                tIdx === i ? 'border-[#10B981] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA]'
+              onClick={() => { setAutoWalk(false); setStep(i); }}
+              className={`w-full flex items-baseline justify-between px-3 py-2 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/78 backdrop-blur-[2px] ${
+                step === i ? 'border-[#10B981] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA]'
               }`}
             >
               <span><span className="text-[#10B981] mr-2">{s.n}</span>{s.t}</span>
@@ -115,12 +140,12 @@ export function Scene05Algorithms({
       </div>
 
       {/* RIGHT — RANDOMIZED SVD */}
-      <div className="relative h-full overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-20">
-        <div className="pointer-events-none absolute inset-0 opacity-60">
+      <div className="relative h-full overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-28">
+        <div className="pointer-events-none absolute inset-0 opacity-50">
           <VectorFieldCanvas mode="randomized" sharedPointer={ptr} />
         </div>
         <div className="relative z-10">
-          <div className="font-azeret text-[9px] tracking-[0.22em] text-[#A1A1AA] uppercase mb-1.5">
+          <div className="font-azeret text-[9px] tracking-[0.22em] text-[#A1A1AA] uppercase mb-1">
             07B — Probabilistic · Sketched Subspace
           </div>
           <h2 className="font-syne font-bold text-3xl sm:text-5xl tracking-[-0.04em] text-[#FAFAFA]">
@@ -128,10 +153,10 @@ export function Scene05Algorithms({
             <span className="font-bodoni italic font-normal text-[#A1A1AA] ml-2">svd</span>
           </h2>
           {pair && (
-            <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#3F3F46]/70 px-3 py-2 inline-flex gap-4">
-              <span>ACC <strong className="text-[#FAFAFA]">{pair.r.test_accuracy_pct.toFixed(2)}%</strong></span>
-              <span>‖E‖ <strong className="text-[#A1A1AA]">{pair.r.frobenius_error.toFixed(4)}</strong></span>
-              <span>{(pair.r.decomposition_time_s * 1000).toFixed(1)} ms</span>
+            <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/90 border border-[#FAFAFA]/28 px-3 py-2 inline-flex flex-wrap gap-3.5">
+              <span>ACC <strong className="text-white">{pair.r.test_accuracy_pct.toFixed(2)}%</strong></span>
+              <span>‖E‖ <strong className="text-[#E4E4E7]">{pair.r.frobenius_error.toFixed(4)}</strong></span>
+              <span>{rMs.toFixed(1)} ms</span>
             </div>
           )}
         </div>
@@ -141,37 +166,83 @@ export function Scene05Algorithms({
             <button
               key={s.n}
               type="button"
-              onClick={() => setRIdx(i)}
-              className={`w-full flex items-baseline justify-between px-3 py-2 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/70 backdrop-blur-[2px] ${
-                rIdx === i ? 'border-[#3F3F46] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA]'
+              onClick={() => { setAutoWalk(false); setStep(i); }}
+              className={`w-full flex items-baseline justify-between px-3 py-2 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/78 backdrop-blur-[2px] ${
+                step === i ? 'border-[#FAFAFA] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA]'
               }`}
             >
-              <span><span className="text-[#A1A1AA] mr-2">{s.n}</span>{s.t}</span>
+              <span><span className="text-[#E4E4E7] mr-2">{s.n}</span>{s.t}</span>
               <span className="opacity-85 hidden sm:inline">{s.eq}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Center meridian live-compare & jump controls */}
-      <div className="fixed left-1/2 -translate-x-1/2 bottom-16 z-30 flex items-center gap-2 whitespace-nowrap">
-        <button
-          type="button"
-          disabled={!online || comparing}
-          onClick={compareLive}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-[#10B981] hover:bg-[#FAFAFA] hover:text-[#09090B] text-[#FAFAFA] font-azeret text-[9px] sm:text-[10px] tracking-[0.16em] uppercase cursor-pointer transition-colors disabled:opacity-45"
-        >
-          {comparing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-          {comparing ? 'RUNNING BOTH…' : 'COMPARE LIVE (k=20)'}
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('experiments')}
-          className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 border border-[#FAFAFA]/30 bg-[#09090B]/85 hover:border-[#FAFAFA] text-[#FAFAFA] font-azeret text-[10px] tracking-[0.16em] uppercase cursor-pointer transition-colors"
-        >
-          FULL LAB <ArrowRight className="h-3 w-3" />
-        </button>
+      {/* Bottom interactive hyperparameter & compare console */}
+      <div className="fixed left-1/2 -translate-x-1/2 bottom-16 z-30 w-[94vw] max-w-4xl bg-[#09090B]/92 backdrop-blur-md border border-[#FAFAFA]/18 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[10px]">
+        <div className="flex flex-wrap items-center gap-2 text-[#D4D4D8]">
+          <select
+            value={layer}
+            onChange={(e) => setLayer(e.target.value as 'conv2' | 'fc1' | 'both')}
+            className="bg-[#18181B] border border-[#FAFAFA]/20 px-2 py-1 text-[#FAFAFA] cursor-pointer"
+          >
+            <option value="both">conv2 + fc1</option>
+            <option value="conv2">conv2 only</option>
+            <option value="fc1">fc1 only</option>
+          </select>
+          <select
+            value={rank}
+            onChange={(e) => setRank(Number(e.target.value))}
+            className="bg-[#18181B] border border-[#FAFAFA]/20 px-2 py-1 text-[#FAFAFA] cursor-pointer"
+          >
+            {[5, 10, 20, 30, 50].map((k) => <option key={k} value={k}>k = {k}</option>)}
+          </select>
+          <label className="inline-flex items-center gap-1">
+            p={oversampling}
+            <input type="range" min={0} max={25} value={oversampling} onChange={(e) => setOversampling(Number(e.target.value))} className="w-14 accent-[#10B981] cursor-pointer" />
+          </label>
+          <label className="inline-flex items-center gap-1">
+            q={powerIter}
+            <input type="range" min={0} max={5} value={powerIter} onChange={(e) => setPowerIter(Number(e.target.value))} className="w-12 accent-[#10B981] cursor-pointer" />
+          </label>
+          <label className="inline-flex items-center gap-1 hidden sm:inline-flex">
+            seed
+            <input type="number" min={0} value={seed} onChange={(e) => setSeed(Math.max(0, Number(e.target.value)))} className="w-12 bg-[#18181B] border border-[#FAFAFA]/20 px-1 py-0.5 text-white" />
+          </label>
+          <span className="text-[#71717A] hidden lg:inline">
+            {pair
+              ? `Measured: Rand ${speedRatio >= 1 ? `${speedRatio.toFixed(2)}× faster` : `${(1 / speedRatio).toFixed(2)}× slower`}`
+              : `Est. sketch factor: ${theoSpeed.toFixed(2)}×`}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setAutoWalk((w) => !w)}
+            className="px-2.5 py-1.5 border border-[#FAFAFA]/22 hover:border-[#10B981] text-[#FAFAFA] inline-flex items-center gap-1 cursor-pointer"
+          >
+            {autoWalk ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />} Steps
+          </button>
+          <button
+            type="button"
+            disabled={!online || comparing}
+            onClick={compareLive}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#10B981] hover:bg-white text-[#09090B] font-semibold uppercase tracking-[0.1em] cursor-pointer transition-colors disabled:opacity-45"
+          >
+            {comparing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+            {comparing ? 'Running…' : `Compare (k=${rank})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('experiments')}
+            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#FAFAFA]/25 hover:border-white text-[#FAFAFA] cursor-pointer"
+          >
+            08 · Lab <ArrowRight className="h-3 w-3" />
+          </button>
+        </div>
       </div>
+
       {err && (
         <div className="fixed left-1/2 -translate-x-1/2 top-16 z-30 bg-[#09090B] border border-[#10B981] px-3 py-1.5 font-azeret text-[10px] text-[#10B981]">
           {err}
