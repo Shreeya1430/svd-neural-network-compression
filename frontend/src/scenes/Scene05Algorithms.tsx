@@ -1,288 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Dices, Loader2, Lock, Pause, Play } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Dices, Loader2, Pause, Play } from 'lucide-react';
+import { VectorFieldCanvas } from '../animations/VectorFieldCanvas';
 import { api } from '../services/api';
 import { useBackend } from '../context/BackendContext';
 import type { ExperimentResponse } from '../types/api';
 import type { SceneId } from '../lib/scenes';
-
-/** Deterministic PRNG strictly for visualizing Gaussian sketch Ω pattern from seed */
-function seededRand(seed: number): () => number {
-  let s = (seed * 1664525 + 1013904223) >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-/** Custom visual diagram for 07A: Deterministic Full-Matrix Truncated SVD */
-function TruncatedDiagram({
-  step,
-  m,
-  n,
-  rank,
-}: {
-  step: number;
-  m: number;
-  n: number;
-  rank: number;
-}) {
-  const maxR = Math.min(m, n);
-  const keepRatio = Math.max(0.14, Math.min(0.92, rank / maxR));
-  const bars = 12;
-  const keptBars = Math.max(1, Math.min(bars, Math.round(keepRatio * bars)));
-
-  return (
-    <div className="w-full h-44 sm:h-52 border border-[#10B981]/30 bg-[#0D1412]/80 p-4 flex flex-col justify-between">
-      <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.12em]">
-        <span className="text-[#10B981] inline-flex items-center gap-1.5">
-          <Lock className="h-3 w-3" /> Exact Ordered Pipeline
-        </span>
-        <span className="text-[#71717A]">
-          {step === 0 && `Full SVD on ${m}×${n}`}
-          {step === 1 && `Laser-cut at k=${rank} (drop ${maxR - rank})`}
-          {step === 2 && `Fold Σₖ into A(${m}×${rank}) · B(${rank}×${n})`}
-          {step === 3 && `Optimal Wₖ = A·B`}
-        </span>
-      </div>
-
-      {/* Distinct Rigid Geometric Grid Visual */}
-      <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3.5 py-2">
-        {/* Matrix U (ordered vertical columns) */}
-        <div className="flex flex-col items-center gap-1">
-          <div className="relative flex gap-[2px] p-1 border border-[#10B981]/50 bg-[#09090B]">
-            {Array.from({ length: 8 }).map((_, c) => {
-              const kept = step === 0 || c < Math.max(1, Math.round(keepRatio * 8));
-              return (
-                <div key={c} className="flex flex-col gap-[2px]">
-                  {Array.from({ length: 7 }).map((__, r) => (
-                    <div
-                      key={r}
-                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 transition-all duration-300"
-                      style={{
-                        backgroundColor: kept ? '#10B981' : '#27272A',
-                        opacity: kept ? 0.35 + ((7 - r) / 7) * 0.65 : 0.25,
-                      }}
-                    />
-                  ))}
-                </div>
-              );
-            })}
-            {step >= 1 && (
-              <div
-                className="absolute inset-y-0 border-r-2 border-dashed border-[#FAFAFA] pointer-events-none transition-all duration-300"
-                style={{ left: `${Math.max(12, Math.min(92, keepRatio * 100))}%` }}
-              />
-            )}
-          </div>
-          <span className="text-[10px] text-[#10B981]">
-            {step >= 2 ? `A (${m}×${rank})` : `U (${m}×${maxR})`}
-          </span>
-        </div>
-
-        {/* Ordered Singular Spectrum Σ (rigid descending staircase!) */}
-        {step < 2 ? (
-          <div className="flex flex-col items-center gap-1">
-            <div className="flex items-end gap-[2px] h-[74px] sm:h-[88px] px-1.5 pb-1 border border-[#FAFAFA]/20 bg-[#09090B]">
-              {Array.from({ length: bars }).map((_, i) => {
-                const kept = step === 0 || i < keptBars;
-                const hPct = Math.round(Math.pow(0.76, i) * 96);
-                return (
-                  <div
-                    key={i}
-                    className="w-1.5 sm:w-2 transition-all duration-300"
-                    style={{
-                      height: `${Math.max(8, hPct)}%`,
-                      backgroundColor: kept ? (step === 1 ? '#10B981' : '#FAFAFA') : '#27272A',
-                      opacity: kept ? 1 : 0.35,
-                    }}
-                  />
-                );
-              })}
-            </div>
-            <span className="text-[10px] text-[#D4D4D8]">
-              {step === 1 ? `Σₖ (top ${rank})` : `Σ (ordered)`}
-            </span>
-          </div>
-        ) : (
-          <span className="text-xl text-[#10B981]">×</span>
-        )}
-
-        {/* Matrix Vᵀ (ordered horizontal rows) */}
-        <div className="flex flex-col items-center gap-1">
-          <div className="relative flex flex-col gap-[2px] p-1 border border-[#FAFAFA]/30 bg-[#09090B]">
-            {Array.from({ length: 6 }).map((_, r) => {
-              const kept = step === 0 || r < Math.max(1, Math.round(keepRatio * 6));
-              return (
-                <div key={r} className="flex gap-[2px]">
-                  {Array.from({ length: 10 }).map((__, c) => (
-                    <div
-                      key={c}
-                      className="w-2 h-2 sm:w-2.5 sm:h-2.5 transition-all duration-300"
-                      style={{
-                        backgroundColor: kept ? '#10B981' : '#27272A',
-                        opacity: kept ? 0.3 + (1 - Math.abs(c - 4.5) / 6) * 0.65 : 0.2,
-                      }}
-                    />
-                  ))}
-                </div>
-              );
-            })}
-            {step >= 1 && (
-              <div
-                className="absolute inset-x-0 border-b-2 border-dashed border-[#FAFAFA] pointer-events-none transition-all duration-300"
-                style={{ top: `${Math.max(16, Math.min(92, keepRatio * 100))}%` }}
-              />
-            )}
-          </div>
-          <span className="text-[10px] text-[#D4D4D8]">
-            {step >= 2 ? `B (${rank}×${n})` : `Vᵀ (${maxR}×${n})`}
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between text-[9px] text-[#71717A] border-t border-[#FAFAFA]/10 pt-2">
-        <span>Same input → identical output every run</span>
-        <span className="text-[#10B981]">Guaranteed minimal ‖W − Wₖ‖F</span>
-      </div>
-    </div>
-  );
-}
-
-/** Custom visual diagram for 07B: Probabilistic Sketch-Project-QR Randomized SVD */
-function RandomizedDiagram({
-  step,
-  m,
-  n,
-  rank,
-  oversampling,
-  powerIter,
-  seed,
-  onReroll,
-}: {
-  step: number;
-  m: number;
-  n: number;
-  rank: number;
-  oversampling: number;
-  powerIter: number;
-  seed: number;
-  onReroll: () => void;
-}) {
-  const lDim = Math.min(n, rank + oversampling);
-  const noiseCells = useMemo(() => {
-    const rng = seededRand(seed + 13);
-    return Array.from({ length: 42 }, () => rng());
-  }, [seed]);
-
-  const sketchCols = Math.max(2, Math.min(7, Math.round((lDim / Math.min(m, n)) * 7) + 1));
-
-  return (
-    <div className="w-full h-44 sm:h-52 border border-[#E4E4E7]/28 bg-[#18181B]/90 p-4 flex flex-col justify-between">
-      <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.12em]">
-        <span className="text-[#FAFAFA] inline-flex items-center gap-1.5">
-          <Dices className="h-3 w-3 text-[#E4E4E7]" /> Random Subspace Sketch
-        </span>
-        <button
-          type="button"
-          onClick={onReroll}
-          className="px-2 py-0.5 border border-[#FAFAFA]/28 hover:border-[#10B981] hover:text-[#10B981] text-[#D4D4D8] cursor-pointer text-[9px] inline-flex items-center gap-1 transition-colors"
-          title="Generate a new random Gaussian matrix Ω"
-        >
-          <Dices className="h-2.5 w-2.5" /> Re-roll Ω (seed {seed})
-        </button>
-      </div>
-
-      {/* Distinct Funnel / Sketch Visual */}
-      <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 py-2">
-        {/* Big input matrix W */}
-        <div className="flex flex-col items-center gap-1">
-          <div className="grid grid-cols-6 gap-[2px] p-1 border border-[#FAFAFA]/22 bg-[#09090B]">
-            {Array.from({ length: 30 }).map((_, i) => (
-              <div
-                key={i}
-                className="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-[#71717A]"
-                style={{ opacity: 0.25 + ((i * 7) % 10) * 0.06 }}
-              />
-            ))}
-          </div>
-          <span className="text-[10px] text-[#A1A1AA]">W ({m}×{n})</span>
-        </div>
-
-        <span className="text-sm text-[#A1A1AA]">×</span>
-
-        {/* Random Gaussian noise matrix Ω ~ N(0,1) */}
-        <div className="flex flex-col items-center gap-1">
-          <div
-            className={`grid gap-[2px] p-1 border bg-[#09090B] transition-all duration-300 ${
-              step === 0 ? 'border-[#FAFAFA] ring-1 ring-[#FAFAFA]/50' : 'border-[#FAFAFA]/25'
-            }`}
-            style={{ gridTemplateColumns: `repeat(${Math.min(5, sketchCols)}, minmax(0, 1fr))` }}
-          >
-            {noiseCells.slice(0, Math.min(5, sketchCols) * 6).map((v, i) => (
-              <div
-                key={i}
-                className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full transition-all duration-300"
-                style={{
-                  backgroundColor: v > 0.5 ? '#FAFAFA' : '#71717A',
-                  opacity: 0.2 + Math.abs(v - 0.5) * 1.6,
-                }}
-              />
-            ))}
-          </div>
-          <span className="text-[10px] text-[#FAFAFA]">Ω ({n}×{lDim})</span>
-        </div>
-
-        {/* Funnel Arrow */}
-        <div className="flex flex-col items-center text-[10px] text-[#A1A1AA]">
-          <span>→</span>
-          {step === 2 && (
-            <span className="text-[8px] text-[#10B981] whitespace-nowrap">×{powerIter} q</span>
-          )}
-        </div>
-
-        {/* Compact Sketch Y -> Orthonormal Q -> Small SVD */}
-        <div className="flex flex-col items-center gap-1">
-          <div
-            className={`flex gap-[3px] p-1.5 border bg-[#09090B] transition-all duration-300 ${
-              step >= 1 ? 'border-[#FAFAFA]' : 'border-[#FAFAFA]/25 opacity-60'
-            }`}
-          >
-            {Array.from({ length: Math.min(5, sketchCols) }).map((_, c) => {
-              const isOversample = step >= 3 && c === Math.min(5, sketchCols) - 1;
-              return (
-                <div
-                  key={c}
-                  className="w-2 sm:w-2.5 h-14 sm:h-16 transition-all duration-300"
-                  style={{
-                    background:
-                      step >= 2
-                        ? isOversample
-                          ? 'repeating-linear-gradient(45deg,#3f3f46,#3f3f46 2px,#18181b 2px,#18181b 4px)'
-                          : 'linear-gradient(180deg, #FAFAFA 0%, #10B981 100%)'
-                        : 'linear-gradient(180deg, #D4D4D8 0%, #52525B 100%)',
-                    opacity: isOversample ? 0.5 : 0.9,
-                  }}
-                  title={isOversample ? `Oversampling buffer p=${oversampling} (trimmed)` : 'Orthonormal basis vector'}
-                />
-              );
-            })}
-          </div>
-          <span className="text-[10px] text-[#FAFAFA]">
-            {step === 0 && `Y (${m}×${lDim})`}
-            {step === 1 && `Y = WΩ`}
-            {step === 2 && `Q = qr(Y)`}
-            {step === 3 && `svd(QᵀW)`}
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between text-[9px] text-[#A1A1AA] border-t border-[#FAFAFA]/10 pt-2">
-        <span>Oversampling p={oversampling} · Power iters q={powerIter}</span>
-        <span className="text-[#E4E4E7]">Never computes full SVD(W)</span>
-      </div>
-    </div>
-  );
-}
 
 export function Scene05Algorithms({
   onNavigate,
@@ -290,7 +12,8 @@ export function Scene05Algorithms({
   onNavigate: (id: SceneId) => void;
 }) {
   const { online } = useBackend();
-  const [step, setStep] = useState(1);
+  const [ptr, setPtr] = useState({ x: 0.5, y: 0.5, active: false });
+  const [step, setStep] = useState(0);
   const [autoWalk, setAutoWalk] = useState(false);
 
   const [layer, setLayer] = useState<'conv2' | 'fc1' | 'both'>('both');
@@ -305,31 +28,81 @@ export function Scene05Algorithms({
 
   useEffect(() => {
     if (!autoWalk) return;
-    const id = window.setInterval(() => setStep((s) => (s + 1) % 4), 1700);
+    const id = window.setInterval(() => setStep((s) => (s + 1) % 4), 2200);
     return () => window.clearInterval(id);
   }, [autoWalk]);
 
   const m = layer === 'conv2' ? 64 : 128;
   const n = layer === 'conv2' ? 288 : 3136;
+  const maxR = Math.min(m, n);
   const lDim = Math.min(n, rank + oversampling);
+  const keepRatio = rank / maxR;
   const layersPayload: ('conv2' | 'fc1')[] = layer === 'both' ? ['conv2', 'fc1'] : [layer];
 
-  const truncFlops = m * n * Math.min(m, n);
+  const truncFlops = m * n * maxR;
   const randFlops = (2 * powerIter + 2) * m * n * lDim;
   const theoSpeed = randFlops > 0 ? truncFlops / randFlops : 1;
 
   const TRUNC = [
-    { n: '01', t: 'Thin SVD', eq: `svd(W ∈ ℝ^${m}×${n})` },
-    { n: '02', t: 'Truncate k', eq: `Slice top ${rank} triplets` },
-    { n: '03', t: 'Factorize', eq: `A(${m}×${rank}), B(${rank}×${n})` },
-    { n: '04', t: 'Reconstruct', eq: 'Wₖ = A·B (exact optimal)' },
+    {
+      n: '01',
+      t: 'Full Thin SVD',
+      eq: `U, Σ, Vᵀ = svd(W)`,
+      big: `W (${m}×${n}) → U · Σ · Vᵀ`,
+      why: `Decomposes the entire ${m}×${n} matrix deterministically to discover all ${maxR} ordered singular modes.`,
+    },
+    {
+      n: '02',
+      t: 'Truncate at k',
+      eq: `Slice top ${rank} of ${maxR}`,
+      big: `Uₖ (${m}×${rank}) · Σₖ · Vₖᵀ`,
+      why: `Slices cleanly after mode σ${rank}, discarding the ${maxR - rank} smallest outer ribbons (watch them dim behind).`,
+    },
+    {
+      n: '03',
+      t: 'Factorize A · B',
+      eq: `A = UₖΣₖ,  B = Vₖᵀ`,
+      big: `A (${m}×${rank})  ×  B (${rank}×${n})`,
+      why: `Absorbs Σₖ into A so the layer only needs ${(rank * (m + n)).toLocaleString()} weights instead of ${(m * n).toLocaleString()}.`,
+    },
+    {
+      n: '04',
+      t: 'Reconstruct Wₖ',
+      eq: `Wₖ = A · B`,
+      big: `Optimal ‖W − Wₖ‖F`,
+      why: `Exact same result every run — mathematically guaranteed smallest possible Frobenius error at rank k=${rank}.`,
+    },
   ];
 
   const RAND = [
-    { n: '01', t: 'Sketch Ω', eq: `Ω ∈ ℝ^${n}×${lDim} ~ N(0,1)` },
-    { n: '02', t: 'Project', eq: `Y = WΩ ∈ ℝ^${m}×${lDim}` },
-    { n: '03', t: 'QR + Power', eq: `Q = qr(Y) · q=${powerIter} iters` },
-    { n: '04', t: 'Small SVD', eq: `svd(QᵀW ∈ ℝ^${lDim}×${n})` },
+    {
+      n: '01',
+      t: 'Random Sketch Ω',
+      eq: `Ω ~ N(0,1)  (${n}×${lDim})`,
+      big: `Ω ∈ ℝ^${n}×${lDim}  (seed ${seed})`,
+      why: `Generates random Gaussian probe vectors (drifting dots) with oversampling buffer p=${oversampling} — no SVD yet.`,
+    },
+    {
+      n: '02',
+      t: 'Project Subspace',
+      eq: `Y = W · Ω  (${m}×${lDim})`,
+      big: `W (${m}×${n}) → Y (${m}×${lDim})`,
+      why: `Compresses W into a narrow ${m}×${lDim} sketch capturing its dominant range (watch the field funnel inward).`,
+    },
+    {
+      n: '03',
+      t: 'QR + Power Iters',
+      eq: `Q = qr(Y) · q=${powerIter}`,
+      big: `Q ∈ ℝ^${m}×${lDim}  (orthonormal)`,
+      why: `Orthogonalizes Y into clean right-angle basis rays Q and runs q=${powerIter} power iterations to sharpen singular decay.`,
+    },
+    {
+      n: '04',
+      t: 'Small Reduced SVD',
+      eq: `svd(QᵀW) → U = QÛ`,
+      big: `svd(${lDim}×${n}) → top k=${rank}`,
+      why: `Only decomposes a tiny ${lDim}×${n} matrix, projects back via U = QÛ, and trims the ${oversampling} buffer columns.`,
+    },
   ];
 
   const compareLive = async () => {
@@ -364,120 +137,141 @@ export function Scene05Algorithms({
 
   const tMs = pair ? pair.t.decomposition_time_s * 1000 : 0;
   const rMs = pair ? pair.r.decomposition_time_s * 1000 : 0;
-  const maxMs = Math.max(1, tMs, rMs);
   const speedRatio = pair && rMs > 0 ? tMs / rMs : 0;
 
   return (
-    <div className="relative w-full h-full bg-[#09090B] overflow-y-auto inner-scroll md:overflow-hidden grid grid-cols-1 md:grid-cols-2">
-      {/* LEFT HALF — 07A TRUNCATED SVD (Obsidian #09090B + Rigid Emerald Grids) */}
-      <div className="relative h-full bg-[#09090B] border-b md:border-b-0 md:border-r-2 border-[#FAFAFA]/16 flex flex-col justify-between gap-4 px-6 sm:px-9 pt-16 pb-32 md:pb-28">
-        <div>
-          <div className="flex items-center justify-between">
-            <div className="font-azeret text-[9px] tracking-[0.22em] text-[#10B981] uppercase">
-              07A — Deterministic · Exact Optimal
-            </div>
-            <span className="text-[9px] px-2 py-0.5 border border-[#10B981]/50 text-[#10B981] uppercase">
-              Matrix-Slice
-            </span>
+    <div
+      className="relative w-full h-full bg-[#09090B] overflow-hidden grid grid-cols-1 md:grid-cols-2"
+      onPointerMove={(e) => {
+        const halfW = window.innerWidth / 2;
+        const localX = e.clientX < halfW ? e.clientX / halfW : (e.clientX - halfW) / halfW;
+        setPtr({ x: localX, y: e.clientY / window.innerHeight, active: true });
+      }}
+      onPointerLeave={() => setPtr((p) => ({ ...p, active: false }))}
+    >
+      {/* LEFT — TRUNCATED SVD (Full-bleed ordered emerald Weave-Silk canvas) */}
+      <div className="relative h-full border-b md:border-b-0 md:border-r border-[#FAFAFA]/16 overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-28">
+        <div className="pointer-events-none absolute inset-0 opacity-75">
+          <VectorFieldCanvas
+            mode="truncated"
+            sharedPointer={ptr}
+            step={step}
+            keepRatio={keepRatio}
+          />
+        </div>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#09090B]/55 via-transparent to-[#09090B]/75" />
+
+        <div className="relative z-10">
+          <div className="font-azeret text-[9px] tracking-[0.22em] text-[#10B981] uppercase mb-1">
+            07A — Deterministic · Exact Optimal
           </div>
-          <h2 className="font-syne font-bold text-3xl sm:text-4xl tracking-[-0.03em] text-[#FAFAFA] mt-1">
-            Truncated <em className="font-bodoni italic font-normal text-[#10B981]">SVD</em>
+          <h2 className="font-syne font-bold text-3xl sm:text-5xl tracking-[-0.04em] text-[#FAFAFA]">
+            TRUNCATED
+            <span className="font-bodoni italic font-normal text-[#10B981] ml-2">svd</span>
           </h2>
+          {pair && (
+            <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#10B981]/50 px-3 py-1.5 inline-flex gap-4">
+              <span>ACC <strong className="text-white">{pair.t.test_accuracy_pct.toFixed(2)}%</strong></span>
+              <span>‖E‖ <strong className="text-[#10B981]">{pair.t.frobenius_error.toFixed(4)}</strong></span>
+              <span>{tMs.toFixed(1)} ms</span>
+            </div>
+          )}
         </div>
 
-        {/* Distinct Visual Diagram */}
-        <TruncatedDiagram step={step} m={m} n={n} rank={rank} />
-
-        {/* Live Result Bar when compared */}
-        {pair && (
-          <div className="border border-[#10B981]/45 bg-[#0D1412] p-3 text-[11px] space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-[#D4D4D8]">ACC <strong className="text-white">{pair.t.test_accuracy_pct.toFixed(2)}%</strong></span>
-              <span className="text-[#D4D4D8]">‖E‖_F <strong className="text-[#10B981]">{pair.t.frobenius_error.toFixed(4)}</strong></span>
-              <span className="text-white font-semibold">{tMs.toFixed(1)} ms</span>
-            </div>
-            <div className="h-1.5 bg-[#09090B]">
-              <div className="h-full bg-[#10B981] transition-all duration-300" style={{ width: `${(tMs / maxMs) * 100}%` }} />
-            </div>
+        {/* Open floating active-step spotlight — NO generic box! */}
+        <div className="relative z-10 my-auto max-w-md py-4">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#10B981] mb-1.5">
+            Step {TRUNC[step].n} · {TRUNC[step].t}
           </div>
-        )}
+          <div className="font-heading text-2xl sm:text-4xl text-[#FAFAFA] tracking-tight leading-tight drop-shadow-[0_2px_12px_rgba(9,9,11,0.95)]">
+            {TRUNC[step].big}
+          </div>
+          <p className="mt-2.5 text-xs sm:text-sm text-[#E4E4E7] leading-relaxed drop-shadow-[0_2px_10px_rgba(9,9,11,0.95)]">
+            {TRUNC[step].why}
+          </p>
+        </div>
 
-        {/* 4 Step Buttons */}
-        <div className="space-y-1.5">
+        <div className="relative z-10 space-y-1.5 max-w-md">
           {TRUNC.map((s, i) => (
             <button
               key={s.n}
               type="button"
               onClick={() => { setAutoWalk(false); setStep(i); }}
-              className={`w-full flex items-baseline justify-between px-3 py-1.5 border text-left text-[10px] sm:text-[11px] transition-colors cursor-pointer ${
-                step === i
-                  ? 'border-[#10B981] bg-[#10B981]/14 text-[#FAFAFA]'
-                  : 'border-[#FAFAFA]/12 bg-[#121215] text-[#A1A1AA] hover:border-[#10B981]/50'
+              className={`w-full flex items-baseline justify-between px-3 py-1.5 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/70 backdrop-blur-[2px] ${
+                step === i ? 'border-[#10B981] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA] hover:border-[#10B981]/50'
               }`}
             >
-              <span><span className="text-[#10B981] mr-2 font-semibold">{s.n}</span>{s.t}</span>
+              <span><span className="text-[#10B981] mr-2">{s.n}</span>{s.t}</span>
               <span className="opacity-85 hidden sm:inline">{s.eq}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* RIGHT HALF — 07B RANDOMIZED SVD (Matte Pewter #222226 + Organic Silver Sketch Funnel) */}
-      <div className="relative h-full bg-[#222226] flex flex-col justify-between gap-4 px-6 sm:px-9 pt-16 pb-32 md:pb-28">
-        <div>
-          <div className="flex items-center justify-between">
-            <div className="font-azeret text-[9px] tracking-[0.22em] text-[#E4E4E7] uppercase">
+      {/* RIGHT — RANDOMIZED SVD (Full-bleed Gaussian-scattered silver Weave-Silk canvas) */}
+      <div className="relative h-full overflow-hidden flex flex-col justify-between px-6 sm:px-10 pt-16 pb-28">
+        <div className="pointer-events-none absolute inset-0 opacity-75">
+          <VectorFieldCanvas
+            mode="randomized"
+            sharedPointer={ptr}
+            step={step}
+            keepRatio={keepRatio}
+            seed={seed}
+          />
+        </div>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#09090B]/55 via-transparent to-[#09090B]/75" />
+
+        <div className="relative z-10 flex items-start justify-between gap-3">
+          <div>
+            <div className="font-azeret text-[9px] tracking-[0.22em] text-[#D4D4D8] uppercase mb-1">
               07B — Probabilistic · Sketched Subspace
             </div>
-            <span className="text-[9px] px-2 py-0.5 border border-[#FAFAFA]/40 text-[#FAFAFA] uppercase">
-              Random-Sketch
-            </span>
+            <h2 className="font-syne font-bold text-3xl sm:text-5xl tracking-[-0.04em] text-[#FAFAFA]">
+              RANDOMIZED
+              <span className="font-bodoni italic font-normal text-[#A1A1AA] ml-2">svd</span>
+            </h2>
+            {pair && (
+              <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#FAFAFA]/30 px-3 py-1.5 inline-flex gap-4">
+                <span>ACC <strong className="text-white">{pair.r.test_accuracy_pct.toFixed(2)}%</strong></span>
+                <span>‖E‖ <strong className="text-[#E4E4E7]">{pair.r.frobenius_error.toFixed(4)}</strong></span>
+                <span>{rMs.toFixed(1)} ms</span>
+              </div>
+            )}
           </div>
-          <h2 className="font-syne font-bold text-3xl sm:text-4xl tracking-[-0.03em] text-[#FAFAFA] mt-1">
-            Randomized <em className="font-bodoni italic font-normal text-[#D4D4D8]">SVD</em>
-          </h2>
+          <button
+            type="button"
+            onClick={() => setSeed((s) => (s + 17) % 9999)}
+            className="mt-1 px-2.5 py-1.5 border border-[#FAFAFA]/25 bg-[#09090B]/75 hover:border-[#FAFAFA] text-[#E4E4E7] text-[10px] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+            title="Reshuffle random Gaussian matrix Ω"
+          >
+            <Dices className="h-3 w-3" /> Re-roll Ω
+          </button>
         </div>
 
-        {/* Distinct Visual Diagram */}
-        <RandomizedDiagram
-          step={step}
-          m={m}
-          n={n}
-          rank={rank}
-          oversampling={oversampling}
-          powerIter={powerIter}
-          seed={seed}
-          onReroll={() => setSeed((s) => (s + 17) % 9999)}
-        />
-
-        {/* Live Result Bar when compared */}
-        {pair && (
-          <div className="border border-[#FAFAFA]/30 bg-[#18181B] p-3 text-[11px] space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-[#D4D4D8]">ACC <strong className="text-white">{pair.r.test_accuracy_pct.toFixed(2)}%</strong></span>
-              <span className="text-[#D4D4D8]">‖E‖_F <strong className="text-[#FAFAFA]">{pair.r.frobenius_error.toFixed(4)}</strong></span>
-              <span className="text-white font-semibold">{rMs.toFixed(1)} ms</span>
-            </div>
-            <div className="h-1.5 bg-[#09090B]">
-              <div className="h-full bg-[#FAFAFA] transition-all duration-300" style={{ width: `${(rMs / maxMs) * 100}%` }} />
-            </div>
+        {/* Open floating active-step spotlight — NO generic box! */}
+        <div className="relative z-10 my-auto max-w-md py-4">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#D4D4D8] mb-1.5">
+            Step {RAND[step].n} · {RAND[step].t}
           </div>
-        )}
+          <div className="font-heading text-2xl sm:text-4xl text-[#FAFAFA] tracking-tight leading-tight drop-shadow-[0_2px_12px_rgba(9,9,11,0.95)]">
+            {RAND[step].big}
+          </div>
+          <p className="mt-2.5 text-xs sm:text-sm text-[#D4D4D8] leading-relaxed drop-shadow-[0_2px_10px_rgba(9,9,11,0.95)]">
+            {RAND[step].why}
+          </p>
+        </div>
 
-        {/* 4 Step Buttons */}
-        <div className="space-y-1.5">
+        <div className="relative z-10 space-y-1.5 max-w-md">
           {RAND.map((s, i) => (
             <button
               key={s.n}
               type="button"
               onClick={() => { setAutoWalk(false); setStep(i); }}
-              className={`w-full flex items-baseline justify-between px-3 py-1.5 border text-left text-[10px] sm:text-[11px] transition-colors cursor-pointer ${
-                step === i
-                  ? 'border-[#FAFAFA] bg-[#FAFAFA]/14 text-[#FAFAFA]'
-                  : 'border-[#FAFAFA]/14 bg-[#1A1A1E] text-[#B4B4BC] hover:border-[#FAFAFA]/45'
+              className={`w-full flex items-baseline justify-between px-3 py-1.5 border text-left font-azeret text-[10px] sm:text-[11px] transition-colors cursor-pointer bg-[#09090B]/70 backdrop-blur-[2px] ${
+                step === i ? 'border-[#FAFAFA] text-[#FAFAFA]' : 'border-[#FAFAFA]/14 text-[#A1A1AA] hover:border-[#FAFAFA]/45'
               }`}
             >
-              <span><span className="text-[#FAFAFA] mr-2 font-semibold">{s.n}</span>{s.t}</span>
+              <span><span className="text-[#E4E4E7] mr-2">{s.n}</span>{s.t}</span>
               <span className="opacity-85 hidden sm:inline">{s.eq}</span>
             </button>
           ))}
@@ -485,7 +279,7 @@ export function Scene05Algorithms({
       </div>
 
       {/* Bottom interactive hyperparameter & compare console */}
-      <div className="fixed left-1/2 -translate-x-1/2 bottom-16 z-30 w-[94vw] max-w-4xl bg-[#09090B]/94 backdrop-blur-md border border-[#FAFAFA]/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[10px]">
+      <div className="fixed left-1/2 -translate-x-1/2 bottom-16 z-30 w-[94vw] max-w-4xl bg-[#09090B]/92 backdrop-blur-md border border-[#FAFAFA]/18 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[10px]">
         <div className="flex flex-wrap items-center gap-2 text-[#D4D4D8]">
           <select
             value={layer}
