@@ -1,0 +1,2 @@
+Model,Epochs,Learning Rate,Batch Size,Train Loss,Train Accuracy (%),Test Loss,Test Accuracy (%),Total Parameters,Training Time (s),Inference Time (s),Device
+Baseline CNN,4,0.001,128,0.03224698735202352,99.03,0.02512742634951137,99.1,421642,292.73037470004056,5.560429900069721,cpu
