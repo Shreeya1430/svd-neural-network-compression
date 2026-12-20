@@ -43,7 +43,6 @@ export function Scene09DigitPlayground() {
 
   const [brushSize, setBrushSize] = useState(20);
   const [rank, setRank] = useState(20);
-  const [autoPredict, setAutoPredict] = useState(true);
   const [oversampling, setOversampling] = useState(10);
   const [powerIter, setPowerIter] = useState(2);
   const [seed, setSeed] = useState(42);
@@ -113,8 +112,6 @@ export function Scene09DigitPlayground() {
     if (undoStackRef.current.length === 0) {
       setHasInk(false);
       setResult(null);
-    } else if (autoPredict) {
-      runPredict();
     }
   };
 
@@ -180,9 +177,6 @@ export function Scene09DigitPlayground() {
     if (!drawingRef.current) return;
     drawingRef.current = false;
     lastRef.current = null;
-    if (autoPredict && hasInk) {
-      runPredict();
-    }
   };
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -313,17 +307,8 @@ export function Scene09DigitPlayground() {
                   max={34}
                   value={brushSize}
                   onChange={(e) => setBrushSize(Number(e.target.value))}
-                  className="w-32 accent-[#10B981] cursor-pointer"
+                  className="w-44 accent-[#10B981] cursor-pointer"
                 />
-                <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoPredict}
-                    onChange={(e) => setAutoPredict(e.target.checked)}
-                    className="accent-[#10B981]"
-                  />
-                  Auto
-                </label>
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">

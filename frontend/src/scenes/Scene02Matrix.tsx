@@ -8,16 +8,18 @@ type ViewMode = 'signed' | 'abs' | 'mask';
 
 function cellColor(v: number, maxAbs: number, mode: ViewMode, threshold: number): string {
   if (mode === 'mask') {
-    return Math.abs(v) < threshold ? '#D4D4D8' : '#047857';
+    return Math.abs(v) < threshold ? '#1F1F23' : '#10B981';
   }
   const n = maxAbs > 0 ? Math.min(1, Math.abs(v) / maxAbs) : 0;
   if (mode === 'abs') {
-    return `rgb(${Math.round(218 - n * 214)}, ${Math.round(218 - n * 98)}, ${Math.round(222 - n * 135)})`;
+    return `rgba(16, 185, 129, ${0.14 + n * 0.86})`;
   }
   if (v >= 0) {
-    return `rgb(${Math.round(218 - n * 214)}, ${Math.round(218 - n * 98)}, ${Math.round(222 - n * 135)})`;
+    // Pewter -> Emerald
+    return `rgba(16, 185, 129, ${0.14 + n * 0.86})`;
   }
-  return `rgb(${Math.round(218 - n * 194)}, ${Math.round(218 - n * 194)}, ${Math.round(222 - n * 195)})`;
+  // Pewter -> Cool Silver
+  return `rgba(228, 228, 231, ${0.12 + n * 0.8})`;
 }
 
 export function Scene02Matrix({
@@ -77,18 +79,18 @@ export function Scene02Matrix({
   const activeRow = data && hover ? data.slice_values[hover.r] : null;
 
   return (
-    <div className="relative w-full h-full bg-mesh-stone text-[#09090B] overflow-hidden grid grid-cols-1 lg:grid-cols-12 pt-16 pb-16 px-6 sm:px-10 gap-6 items-center">
+    <div className="relative w-full h-full bg-mesh-stone text-[#F4F4F5] overflow-hidden grid grid-cols-1 lg:grid-cols-12 pt-16 pb-16 px-6 sm:px-10 gap-6 items-center">
       {/* Left slender architectural rail */}
       <div className="lg:col-span-3 flex flex-col justify-between h-full py-2 max-h-[calc(100vh-8rem)] overflow-y-auto inner-scroll pr-1">
         <div className="space-y-4">
           <div>
-            <div className="font-azeret text-[9px] tracking-[0.22em] text-[#047857] font-semibold uppercase mb-1.5">
+            <div className="font-azeret text-[9px] tracking-[0.22em] text-[#34D399] font-semibold uppercase mb-1.5">
               04 — Real Trained Weights
             </div>
-            <h2 className="font-syne font-bold text-3xl sm:text-4xl tracking-[-0.03em] leading-[0.95] text-[#09090B]">
+            <h2 className="font-syne font-bold text-3xl sm:text-4xl tracking-[-0.03em] leading-[0.95] text-[#F4F4F5]">
               LAYER
               <br />
-              <span className="font-bodoni italic font-normal text-[#18181B]">Matrix</span>
+              <span className="font-bodoni italic font-normal text-[#F4F4F5]">Matrix</span>
             </h2>
           </div>
 
@@ -102,7 +104,7 @@ export function Scene02Matrix({
                 className={`flex-1 px-3 py-1.5 border font-azeret text-[10px] uppercase tracking-wider cursor-pointer transition-colors ${
                   selectedLayer === l
                     ? 'bg-[#18181B] text-[#FAFAFA] border-[#18181B]'
-                    : 'bg-[#E4E4E7] border-[#18181B]/25 text-[#18181B] hover:border-[#047857]'
+                    : 'bg-[#323237] border-[#FAFAFA]/25 text-[#F4F4F5] hover:border-[#34D399]'
                 }`}
               >
                 {l}
@@ -112,8 +114,8 @@ export function Scene02Matrix({
 
           {/* View mode switcher */}
           <div className="space-y-1.5">
-            <div className="text-[9px] uppercase tracking-[0.14em] text-[#52525B]">Inspection Mode</div>
-            <div className="grid grid-cols-3 border border-[#18181B]/22 text-[10px]">
+            <div className="text-[9px] uppercase tracking-[0.14em] text-[#B4B4BC]">Inspection Mode</div>
+            <div className="grid grid-cols-3 border border-[#FAFAFA]/22 text-[10px]">
               {(
                 [
                   { id: 'signed', label: 'Signed' },
@@ -126,7 +128,7 @@ export function Scene02Matrix({
                   type="button"
                   onClick={() => setViewMode(m.id)}
                   className={`py-1.5 cursor-pointer transition-colors ${
-                    viewMode === m.id ? 'bg-[#047857] text-[#FAFAFA]' : 'bg-[#E4E4E7] text-[#18181B]'
+                    viewMode === m.id ? 'bg-[#059669] text-[#FAFAFA]' : 'bg-[#323237] text-[#F4F4F5]'
                   }`}
                 >
                   {m.label}
@@ -134,7 +136,7 @@ export function Scene02Matrix({
               ))}
             </div>
             {viewMode === 'mask' && (
-              <label className="block pt-1 text-[10px] text-[#3F3F46]">
+              <label className="block pt-1 text-[10px] text-[#D4D4D8]">
                 Threshold τ = <strong>{threshold.toFixed(3)}</strong> ({stats.belowPct.toFixed(1)}% below τ)
                 <input
                   type="range"
@@ -143,7 +145,7 @@ export function Scene02Matrix({
                   step={0.002}
                   value={threshold}
                   onChange={(e) => setThreshold(Number(e.target.value))}
-                  className="w-full accent-[#047857] mt-1 cursor-pointer"
+                  className="w-full accent-[#10B981] mt-1 cursor-pointer"
                 />
               </label>
             )}
@@ -151,51 +153,51 @@ export function Scene02Matrix({
 
           {/* Exact live stats */}
           {data && (
-            <dl className="space-y-2 border-t border-[#18181B]/18 pt-3 font-azeret text-[10px]">
+            <dl className="space-y-2 border-t border-[#FAFAFA]/18 pt-3 font-azeret text-[10px]">
               <div className="flex justify-between">
-                <dt className="text-[#52525B]">TENSOR</dt>
+                <dt className="text-[#B4B4BC]">TENSOR</dt>
                 <dd>({data.tensor_shape.join(', ')})</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#52525B]">MATRIX W</dt>
-                <dd className="text-[#047857] font-semibold">
+                <dt className="text-[#B4B4BC]">MATRIX W</dt>
+                <dd className="text-[#34D399] font-semibold">
                   {data.matrix_shape[0]} × {data.matrix_shape[1]}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#52525B]">WEIGHTS</dt>
+                <dt className="text-[#B4B4BC]">WEIGHTS</dt>
                 <dd>{data.total_weights.toLocaleString()}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#52525B]">‖W‖_F</dt>
+                <dt className="text-[#B4B4BC]">‖W‖_F</dt>
                 <dd>{data.frobenius_norm.toFixed(4)}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#52525B]">|w| &lt; 0.01</dt>
-                <dd className="text-[#18181B] font-semibold">{data.near_zero_pct.toFixed(1)}%</dd>
+                <dt className="text-[#B4B4BC]">|w| &lt; 0.01</dt>
+                <dd className="text-[#F4F4F5] font-semibold">{data.near_zero_pct.toFixed(1)}%</dd>
               </div>
             </dl>
           )}
 
           {/* Mini live weight distribution histogram */}
           {stats.bins.length > 0 && (
-            <div className="border-t border-[#18181B]/16 pt-3">
-              <div className="text-[9px] uppercase tracking-[0.12em] text-[#52525B] mb-1.5">
+            <div className="border-t border-[#FAFAFA]/16 pt-3">
+              <div className="text-[9px] uppercase tracking-[0.12em] text-[#B4B4BC] mb-1.5">
                 Slice Weight Histogram (n=336)
               </div>
-              <div className="grid grid-cols-13 gap-[2px] items-end h-12 bg-[#E4E4E7] p-1.5 border border-[#18181B]/14">
+              <div className="grid grid-cols-13 gap-[2px] items-end h-12 bg-[#323237] p-1.5 border border-[#FAFAFA]/14">
                 {stats.bins.map((count, i) => (
                   <div
                     key={i}
                     style={{
                       height: `${Math.max(4, (count / maxBin) * 100)}%`,
-                      backgroundColor: i >= 6 ? '#047857' : '#18181B',
+                      backgroundColor: i >= 6 ? '#10B981' : '#E4E4E7',
                     }}
                     title={`Bin ${i + 1}: ${count} weights`}
                   />
                 ))}
               </div>
-              <div className="flex justify-between text-[8px] text-[#52525B] mt-1">
+              <div className="flex justify-between text-[8px] text-[#B4B4BC] mt-1">
                 <span>−{stats.maxAbs.toFixed(2)}</span>
                 <span>0</span>
                 <span>+{stats.maxAbs.toFixed(2)}</span>
@@ -215,7 +217,7 @@ export function Scene02Matrix({
                     className="w-full aspect-square bg-[#09090B]"
                     style={{ imageRendering: 'pixelated' }}
                   />
-                  <span className="font-azeret text-[8px] text-[#52525B]">
+                  <span className="font-azeret text-[8px] text-[#B4B4BC]">
                     {s.true_label}/{s.predicted_label}
                   </span>
                 </div>
@@ -226,7 +228,7 @@ export function Scene02Matrix({
           <button
             type="button"
             onClick={() => onNavigate('decomposition')}
-            className="w-full inline-flex items-center justify-between px-4 py-2.5 bg-[#18181B] hover:bg-[#047857] text-[#FAFAFA] font-azeret text-[10px] tracking-[0.18em] uppercase cursor-pointer transition-colors"
+            className="w-full inline-flex items-center justify-between px-4 py-2.5 bg-[#18181B] hover:bg-[#059669] text-[#FAFAFA] font-azeret text-[10px] tracking-[0.18em] uppercase cursor-pointer transition-colors"
           >
             <span>05 · DECOMPOSE W</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -238,12 +240,12 @@ export function Scene02Matrix({
       <div className="lg:col-span-9 flex flex-col justify-center h-full max-h-[calc(100vh-8rem)]">
         {/* Live precision crosshair bar */}
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2 font-azeret text-[10px]">
-          <span className="uppercase tracking-[0.14em] text-[#52525B]">
+          <span className="uppercase tracking-[0.14em] text-[#B4B4BC]">
             {data
               ? `Top-left ${data.slice_shape[0]}×${data.slice_shape[1]} real slice of ${data.layer_name}.weight (baseline_cnn.pth)`
               : err ?? 'Loading real weight matrix…'}
           </span>
-          <span className="font-semibold text-[#09090B]">
+          <span className="font-semibold text-[#F4F4F5]">
             {hover
               ? `W[${String(hover.r).padStart(2, '0')}, ${String(hover.c).padStart(2, '0')}] = ${hover.v >= 0 ? '+' : ''}${hover.v.toFixed(5)}`
               : 'HOVER ANY CELL TO INSPECT ROW PROFILE'}
@@ -253,7 +255,7 @@ export function Scene02Matrix({
         {data && (
           <div className="flex-1 min-h-0 flex flex-col justify-center gap-3">
             <div
-              className="grid gap-[2px] w-full max-h-[54vh] border border-[#18181B]/22 bg-[#E4E4E7] p-2"
+              className="grid gap-[2px] w-full max-h-[54vh] border border-[#FAFAFA]/22 bg-[#323237] p-2"
               style={{
                 gridTemplateColumns: `repeat(${data.slice_shape[1]}, minmax(0, 1fr))`,
               }}
@@ -269,9 +271,9 @@ export function Scene02Matrix({
                       onMouseEnter={() => setHover({ r: ri, c: ci, v: val })}
                       className={`aspect-square transition-transform duration-75 cursor-crosshair ${
                         active
-                          ? 'ring-2 ring-[#09090B] scale-125 z-10 relative'
+                          ? 'ring-2 ring-[#FAFAFA] scale-125 z-10 relative'
                           : cross
-                          ? 'opacity-100 ring-1 ring-[#09090B]/35'
+                          ? 'opacity-100 ring-1 ring-[#FAFAFA]/35'
                           : hover
                           ? 'opacity-65'
                           : ''
@@ -284,8 +286,8 @@ export function Scene02Matrix({
             </div>
 
             {/* Live hovered row sparkline */}
-            <div className="bg-[#E4E4E7] border border-[#18181B]/16 px-3 py-2 flex items-center gap-3">
-              <span className="text-[9px] uppercase tracking-[0.1em] text-[#52525B] w-24 shrink-0">
+            <div className="bg-[#323237] border border-[#FAFAFA]/16 px-3 py-2 flex items-center gap-3">
+              <span className="text-[9px] uppercase tracking-[0.1em] text-[#B4B4BC] w-24 shrink-0">
                 {hover ? `Row ${String(hover.r).padStart(2, '0')} Profile` : 'Legend'}
               </span>
               {activeRow ? (
@@ -298,7 +300,7 @@ export function Scene02Matrix({
                           className="w-full"
                           style={{
                             height: `${pct}%`,
-                            backgroundColor: val >= 0 ? '#047857' : '#18181B',
+                            backgroundColor: val >= 0 ? '#10B981' : '#E4E4E7',
                             opacity: hover?.c === ci ? 1 : 0.6,
                           }}
                         />
@@ -307,14 +309,14 @@ export function Scene02Matrix({
                   })}
                 </div>
               ) : viewMode === 'mask' ? (
-                <div className="flex-1 flex items-center justify-between text-[10px] text-[#3F3F46]">
+                <div className="flex-1 flex items-center justify-between text-[10px] text-[#D4D4D8]">
                   <span>Gray: |w| &lt; {threshold.toFixed(3)} ({stats.belowPct.toFixed(1)}%)</span>
-                  <span className="text-[#047857] font-semibold">Emerald: Retained magnitude</span>
+                  <span className="text-[#34D399] font-semibold">Emerald: Retained magnitude</span>
                 </div>
               ) : (
-                <div className="flex-1 flex items-center justify-between text-[9px] text-[#52525B]">
+                <div className="flex-1 flex items-center justify-between text-[9px] text-[#B4B4BC]">
                   <span>−{stats.maxAbs.toFixed(3)} · inhibitory</span>
-                  <div className="h-[6px] w-48 sm:w-72 bg-gradient-to-r from-[#18181B] via-[#D4D4D8] to-[#047857]" />
+                  <div className="h-[6px] w-48 sm:w-72 bg-gradient-to-r from-[#E4E4E7] via-[#323237] to-[#10B981]" />
                   <span>+{stats.maxAbs.toFixed(3)} · excitatory</span>
                 </div>
               )}
