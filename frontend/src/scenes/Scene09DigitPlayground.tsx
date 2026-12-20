@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Eraser, Loader2, Undo2, Upload, Zap } from 'lucide-react';
+import { Download, Eraser, Loader2, Upload, Zap } from 'lucide-react';
 import { api } from '../services/api';
 import type { CustomDigitPredictionResponse, ModelPredDTO } from '../types/api';
 
@@ -39,7 +39,6 @@ export function Scene09DigitPlayground() {
   const drawingRef = useRef(false);
   const lastRef = useRef<{ x: number; y: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const undoStackRef = useRef<ImageData[]>([]);
 
   const [brushSize, setBrushSize] = useState(20);
   const [rank, setRank] = useState(20);
@@ -50,7 +49,6 @@ export function Scene09DigitPlayground() {
   const [err, setErr] = useState<string | null>(null);
   const [result, setResult] = useState<CustomDigitPredictionResponse | null>(null);
   const [hasInk, setHasInk] = useState(false);
-  const [canUndo, setCanUndo] = useState(false);
 
   const resetCanvas = () => {
     const c = canvasRef.current;
@@ -58,8 +56,6 @@ export function Scene09DigitPlayground() {
     if (!c || !ctx) return;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, c.width, c.height);
-    undoStackRef.current = [];
-    setCanUndo(false);
     setHasInk(false);
     setResult(null);
     setErr(null);
@@ -93,33 +89,10 @@ export function Scene09DigitPlayground() {
     [rank, oversampling, powerIter, seed]
   );
 
-  // Save snapshot before each stroke for Undo
-  const saveSnapshot = () => {
-    const c = canvasRef.current;
-    const ctx = c?.getContext('2d');
-    if (!c || !ctx) return;
-    undoStackRef.current = [...undoStackRef.current.slice(-14), ctx.getImageData(0, 0, c.width, c.height)];
-    setCanUndo(true);
-  };
-
-  const undoStroke = () => {
-    const c = canvasRef.current;
-    const ctx = c?.getContext('2d');
-    if (!c || !ctx || undoStackRef.current.length === 0) return;
-    const prev = undoStackRef.current.pop()!;
-    ctx.putImageData(prev, 0, 0);
-    setCanUndo(undoStackRef.current.length > 0);
-    if (undoStackRef.current.length === 0) {
-      setHasInk(false);
-      setResult(null);
-    }
-  };
-
   const stampDigit = (d: number) => {
     const c = canvasRef.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
-    saveSnapshot();
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.fillStyle = '#FFFFFF';
@@ -141,7 +114,6 @@ export function Scene09DigitPlayground() {
   };
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    saveSnapshot();
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
     const pos = getPos(e);
@@ -190,7 +162,6 @@ export function Scene09DigitPlayground() {
         const c = canvasRef.current;
         const ctx = c?.getContext('2d');
         if (c && ctx) {
-          saveSnapshot();
           ctx.fillStyle = '#000000';
           ctx.fillRect(0, 0, c.width, c.height);
           const scale = Math.min(c.width / img.width, c.height / img.height);
@@ -311,34 +282,26 @@ export function Scene09DigitPlayground() {
                 />
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  disabled={!canUndo}
-                  onClick={undoStroke}
-                  className="py-2 border border-[#FAFAFA]/20 hover:border-[#10B981] text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-35"
-                >
-                  <Undo2 className="h-3.5 w-3.5" /> Undo
-                </button>
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={resetCanvas}
-                  className="py-2 border border-[#FAFAFA]/20 hover:border-white text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-2 border border-[#FAFAFA]/20 hover:border-white text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Eraser className="h-3.5 w-3.5" /> Clear
                 </button>
                 <button
                   type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="py-2 border border-[#FAFAFA]/20 hover:border-white text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-2 border border-[#FAFAFA]/20 hover:border-white text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="h-3.5 w-3.5" /> Up
+                  <Upload className="h-3.5 w-3.5" /> Upload
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => runPredict()}
-                  className="py-2 bg-[#059669] hover:bg-white hover:text-[#09090B] text-white text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-45"
+                  className="py-2 bg-[#059669] hover:bg-white hover:text-[#09090B] text-white text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-45"
                 >
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
                   Run
