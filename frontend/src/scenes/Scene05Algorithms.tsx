@@ -169,6 +169,12 @@ export function Scene05Algorithms({
             TRUNCATED
             <span className="font-bodoni italic font-normal text-[#10B981] ml-2">svd</span>
           </h2>
+          <div className="mt-3 max-w-md border-l-2 border-[#10B981] pl-3">
+            <div className="text-[10px] uppercase tracking-[0.14em] text-[#10B981]">
+              Step {TRUNC[step].n} · {TRUNC[step].big}
+            </div>
+            <p className="text-xs text-[#D4D4D8] leading-snug mt-0.5">{TRUNC[step].why}</p>
+          </div>
           {pair && (
             <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#10B981]/50 px-3 py-1.5 inline-flex gap-4">
               <span>ACC <strong className="text-white">{pair.t.test_accuracy_pct.toFixed(2)}%</strong></span>
@@ -176,19 +182,6 @@ export function Scene05Algorithms({
               <span>{tMs.toFixed(1)} ms</span>
             </div>
           )}
-        </div>
-
-        {/* Open floating active-step spotlight — NO generic box! */}
-        <div className="relative z-10 my-auto max-w-md py-4">
-          <div className="text-[10px] uppercase tracking-[0.18em] text-[#10B981] mb-1.5">
-            Step {TRUNC[step].n} · {TRUNC[step].t}
-          </div>
-          <div className="font-heading text-2xl sm:text-4xl text-[#FAFAFA] tracking-tight leading-tight drop-shadow-[0_2px_12px_rgba(9,9,11,0.95)]">
-            {TRUNC[step].big}
-          </div>
-          <p className="mt-2.5 text-xs sm:text-sm text-[#E4E4E7] leading-relaxed drop-shadow-[0_2px_10px_rgba(9,9,11,0.95)]">
-            {TRUNC[step].why}
-          </p>
         </div>
 
         <div className="relative z-10 space-y-1.5 max-w-md">
@@ -230,6 +223,12 @@ export function Scene05Algorithms({
               RANDOMIZED
               <span className="font-bodoni italic font-normal text-[#A1A1AA] ml-2">svd</span>
             </h2>
+            <div className="mt-3 max-w-md border-l-2 border-[#E4E4E7] pl-3">
+              <div className="text-[10px] uppercase tracking-[0.14em] text-[#E4E4E7]">
+                Step {RAND[step].n} · {RAND[step].big}
+              </div>
+              <p className="text-xs text-[#D4D4D8] leading-snug mt-0.5">{RAND[step].why}</p>
+            </div>
             {pair && (
               <div className="mt-3 font-azeret text-[11px] bg-[#09090B]/85 border border-[#FAFAFA]/30 px-3 py-1.5 inline-flex gap-4">
                 <span>ACC <strong className="text-white">{pair.r.test_accuracy_pct.toFixed(2)}%</strong></span>
@@ -246,19 +245,6 @@ export function Scene05Algorithms({
           >
             <Dices className="h-3 w-3" /> Re-roll Ω
           </button>
-        </div>
-
-        {/* Open floating active-step spotlight — NO generic box! */}
-        <div className="relative z-10 my-auto max-w-md py-4">
-          <div className="text-[10px] uppercase tracking-[0.18em] text-[#D4D4D8] mb-1.5">
-            Step {RAND[step].n} · {RAND[step].t}
-          </div>
-          <div className="font-heading text-2xl sm:text-4xl text-[#FAFAFA] tracking-tight leading-tight drop-shadow-[0_2px_12px_rgba(9,9,11,0.95)]">
-            {RAND[step].big}
-          </div>
-          <p className="mt-2.5 text-xs sm:text-sm text-[#D4D4D8] leading-relaxed drop-shadow-[0_2px_10px_rgba(9,9,11,0.95)]">
-            {RAND[step].why}
-          </p>
         </div>
 
         <div className="relative z-10 space-y-1.5 max-w-md">
