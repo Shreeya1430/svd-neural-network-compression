@@ -108,7 +108,7 @@ export const LAB_MODULES: LabModuleMeta[] = [
     tagline: 'Truncated SVD vs Randomized SVD + live side-by-side Python run.',
     theme: 'dark',
     scale: 'Compare',
-    accent: '#E4E4E7',
+    accent: '#10B981',
   },
   {
     num: '08',
